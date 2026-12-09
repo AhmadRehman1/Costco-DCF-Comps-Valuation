@@ -1,0 +1,6 @@
+numpy
+pandas
+matplotlib
+seaborn
+# optional - live market data; the model falls back to a hard-coded snapshot without it
+yfinance

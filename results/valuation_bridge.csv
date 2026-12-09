@@ -1,0 +1,6 @@
+Step,Implied price,Change
+"v1: OCF-capex, flat FCF margin",404.4538857967824,
+FCFF waterfall (EBIT-based),291.90744410350067,-112.54644169328174
++ segment split,286.5720179243149,-5.335426179185788
++ margin trend (50% capture),321.6445734034113,35.07255547909642
++ value-driver terminal value,356.1322723715329,34.487698968121606
