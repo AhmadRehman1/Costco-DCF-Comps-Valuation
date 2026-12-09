@@ -1,0 +1,7 @@
+numpy
+pandas
+matplotlib
+seaborn
+pytest
+# market data pulls (--refresh-data / --live); the model runs offline from data/cache without it
+yfinance

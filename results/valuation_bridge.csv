@@ -1,0 +1,10 @@
+Step,Version,Implied price,Change
+"v1: OCF-capex, flat FCF margin",v1,404.3915862755075,
+FCFF waterfall (EBIT-based),v2,291.86396405331135,-112.52762222219616
++ segment split,v2,286.52943430451944,-5.334529748791908
++ margin trend (50% capture),v2,321.5958532868186,35.06641898229918
++ value-driver terminal value,v2,356.0763883082498,34.480535021431194
++ warehouse revenue & capex build,v3,356.8837049658689,0.8073166576190829
++ three-stage fade (10yrs),v3,394.4164384404058,37.53273347453688
++ mid-year discounting,v3,410.1473985867342,15.730960146328414
+"+ filing debt, leases, RSU dilution",v3,408.7144133766964,-1.4329852100377707
