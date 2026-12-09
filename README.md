@@ -2,111 +2,164 @@
 
 A DCF and comparable companies analysis of Costco Wholesale Corporation (NASDAQ: COST), built in Python. This is a personal project I put together for finance internship applications, following the same structure as my KO/PEP pairs trading backtest.
 
-I picked Costco because it's expensive by every measure I could throw at it. Both the DCF and the comps analysis independently point the same way, which I found more interesting than a stock where the two methods disagree - it turns the question from "which method is right" into "why is the market paying this much, and is it justified." That question is really the point of the whole project, and I get into it properly in the investment verdict section below.
+I picked Costco because it's expensive by every measure I could throw at it. Both the DCF and the comps analysis independently point the same way, which I found more interesting than a stock where the two methods disagree - it turns the question from "which method is right" into "why is the market paying this much, and is it justified." That question is really the point of the whole project, and v3 is built around answering it directly.
 
-## Headline (as of 23 Sep 2026, price $895.09)
+## Headline (as of 23 Sep 2026, close $904.70)
 
 | | Implied price | vs market |
 |---|---|---|
-| v1 model (OCF - capex, flat blended margin) | $404 | -55% |
-| **v2 base case** (segment FCFF build) | **$356** | **-60%** |
-| v2 bear / bull | $275 / $409 | -69% / -54% |
-| v2 base at bottom-up beta (0.42) | $514 | -43% |
+| v1 (OCF - capex, flat blended margin) | $404 | -55% |
+| v2 (segment FCFF build, two-stage) | $356 | -61% |
+| **v3 base case** (three-stage, warehouse build) | **$409** | **-55%** |
+| v3 bear / bull | $298 / $509 | -67% / -44% |
+| Monte Carlo P10 / P50 / P90 (10,000 draws) | $381 / $459 / $560 | P(value ≥ market) = 0.0% |
+| v3 base at the bottom-up beta (0.39) | $606 | -33% |
 
-Comps: COST trades at a 68% / 150% / 129% premium to the peer median (WMT, TGT, BJ, KR) on P/E, EV/EBITDA and P/S.
+To justify $905, the reverse DCF needs **8% growth held for another ~40 years after year 5**, which means ~55 years of above-terminal growth in total. That holds the stage-1 incremental ROIC of 40% throughout. The other route is a **5.3% WACC, which implies a beta of ~0.08**. Holding the year-5 growth rate of 5.8% forever still never gets there: the value converges to about $707.
+
+![Football field](results/football_field.png)
+
+The only method that brackets the market price is **Costco's own P/E history**: 10-year interquartile range 32.8-47.4x, against 45.5x today (71st percentile). So the market isn't paying an unusual multiple *for Costco*. It's paying a multiple that no cash-flow model and no peer group supports.
 
 ## How to run
 
 ```
 pip install -r requirements.txt
-python "DCF Comps Valuation for Costco.py"
+python "DCF Comps Valuation for Costco.py"                  # point-in-time, runs offline from data/cache
+python "DCF Comps Valuation for Costco.py" --refresh-data   # re-pull SEC EDGAR / Yahoo / FRED into data/cache
+python "DCF Comps Valuation for Costco.py" --live           # today's market data instead of the as-of snapshot
+python "DCF Comps Valuation for Costco.py" --no-cache       # hard-coded fallback data only
+python -m pytest -q                                          # 38 tests
 ```
 
-yfinance is optional. If it fails (it is rate limited a lot), the market snapshot falls back to hard-coded data from 23 Sep 2026. The operating fundamentals (segment revenue, members, balance sheet) always come from Costco's 10-K / 10-Q filings, hard-coded in `SEC_FUNDAMENTALS` with the source for each. Only filings that were public before the as-of date are used: the FY2026 10-K came out on 7 Oct 2026, so it is left out to avoid look-ahead. Charts and CSVs go to `results/`.
+GitHub Actions runs the tests and an end-to-end model run on every push.
 
-## What changed in v2
+### Data: automated and point-in-time
 
-The first version had four limitations I flagged myself. v2 builds each one out.
+- **SEC EDGAR** (`valuation/edgar.py`) pulls Costco's fundamentals from the XBRL API and the filing documents themselves. XBRL doesn't break out membership fees, paid members, warehouse count or the 10-Q year-to-date columns, so those are parsed from the filing text.
+  - Every XBRL fact carries its filing date, so the pull only uses what was **public before 23 Sep 2026**. The FY2026 10-K (filed 7 Oct 2026) and any later restatements are excluded.
+  - Trailing-twelve-month figures are built as FY + YTD − prior-year YTD.
+- **Yahoo** supplies daily prices to the as-of date (COST, peers, compounders, S&P 500). They feed the regression betas, the as-of share price and the P/E history.
+- **FRED** gives the 10-year Treasury: the last print before the as-of date, 4.96% on 22 Sep.
+- **Fallback.** The same filing numbers are still hard-coded in `valuation/data.py`, so the model runs with no network. A test checks that the automated pull matches them field for field, and it currently matches all of them.
 
-### 1. Margin path (was: FCF margin held flat)
+### Code layout
 
-Merchandise operating margin has gone 1.47% → 1.60% → 1.65% → 1.79% → 1.87% from FY21 to FY25 (FY23 normalised for a $391M charter-shipping charge). That's about **+10bps a year**, and the TTM figure is 1.89%. Instead of one flat margin there are now three paths:
+`DCF Comps Valuation for Costco.py` is the entry point; the model lives in `valuation/`: `config.py` (every assumption with its source), `edgar.py` / `market.py` / `refresh.py` (data), `history.py` (10-K ratios), `wacc.py`, `dcf.py` (engine), `analysis.py` (scenarios, bridge, reverse DCF, grids), `montecarlo.py`, `comps.py`, `charts.py`.
 
-- **Bear:** mean-reverts to the 3-year average (1.77%) and stays there. This is the v1 philosophy.
-- **Base:** starts at TTM and keeps **half** the historical trend, reaching 2.14% by year 5.
-- **Bull:** the full trend continues, reaching 2.38% by year 5.
+## How the model got here
 
-The **reverse DCF** then asks the opposite question: holding everything else at base case, what year-5 merchandise margin justifies $895? The answer is **~8.9%**, roughly 4.7x today's level and well above anything a warehouse club earns.
+![Valuation bridge](results/valuation_bridge.png)
 
-### 2. FCFF waterfall (was: OCF - capex as a proxy)
+Every modelling decision is a flag on one `Assumptions` object, so the bridge switches them on one at a time and shows what each is worth.
 
-Free cash flow to the firm is now built line by line from 10-K items:
+### v2: fixing the v1 limitations
 
-`EBIT → − tax (25%) → NOPAT → + D&A → − capex → − ΔNWC → FCFF`
+| Change | Value | Why |
+|---|---|---|
+| FCFF from EBIT instead of OCF − capex | **−$113** | OCF adds back stock-based pay (~$0.86B/yr) and includes interest income the equity bridge already counts. v1 was double-counting. |
+| Membership and merchandise split | −$5 | Fees are **~2% of revenue but ~51% of operating income**. Small effect on value, but it creates the renewal, sign-up and fee-hike levers. |
+| Merchandise margin trend (50% capture) | +$35 | Margin has risen ~10bps a year (1.47% → 1.89%). v1 held it flat. |
+| Value-driver terminal value | +$34 | Growing year-5 FCF at 2.5% kept reinvestment sized for ~6% growth, which implied returns on new capital below WACC. |
 
-- **Working capital** is operating current assets (excluding cash and investments) minus operating current liabilities (excluding debt). Costco's is **negative**, at about −4.9% of revenue: it sells inventory before it pays suppliers, and members prepay their fees. So growth *releases* about $1.4B of cash a year in the forecast, rather than consuming it.
-- **Capex** is held at the latest-year 2.0% of revenue, up from 1.7-1.8%, because warehouse openings are accelerating. D&A is the 3-year average of 0.87%.
-- **Reconciliation:** historical FCFF runs **$0.7-1.7B a year below** OCF - capex. Most of the gap is stock-based compensation (~$0.86B in FY25), which OCF adds back as non-cash but which is a real cost to shareholders. The rest is mainly after-tax interest income on Costco's cash pile, which the equity bridge already credits through net cash. So v1 was double-counting value, and switching to FCFF alone takes **$113 off** the share price.
+### v3: seven further upgrades
 
-The terminal value was also fixed. v1 grew year-5 FCF at 2.5% forever. But year-5 FCF still carries the reinvestment needed for ~6-7% growth, so that approach implied a return on new capital *below* WACC. v2 uses the value-driver formula, TV = NOPAT × (1 − g/RONIC) / (WACC − g), with RONIC at 15%. Costco earns ~35-39% on its existing operating capital, so 15% assumes competition erodes returns on new investment.
+1. **Warehouse-level revenue build (+$1).** Net sales growth is now comparable sales plus new warehouses × first-year productivity. Comps fade from 7% to 4%; there are 27 net openings a year (FY23-25: 23 / 29 / 24) at ~60% of a mature warehouse's sales in year one. Capex = maintenance (≈ D&A) + ~$104M all-in per net opening, calibrated from FY23-25. New member sign-ups grow with the warehouse count. The value barely moves, which is reassuring: the top-down and bottom-up builds agree. Capex and sign-ups are now *tied to* growth instead of being a flat share of revenue.
+2. **Three-stage DCF (+$38).** After the 5 explicit years, growth fades from the year-5 rate (5.8%) to 2.5% over 10 years. Over the same period the return on new capital fades from stage 1's incremental ROIC (40%, computed from the forecast itself) to 15%. Stage 2 cash flows use the value-driver form, FCFF = NOPAT × (1 − g/RONIC), so reinvestment always matches the growth it buys.
+3. **Mid-year discounting (+$16).** Cash arrives through the year, not on its last day.
+4. **Balance sheet clean-up (−$1).**
+   - Debt now comes from the filings: $5,684M notes plus $1,479M finance leases.
+   - $2,668M of operating leases are treated as debt, with the implied interest (3.05% discount rate) added back to EBIT so both sides are consistent.
+   - 2.035M unvested RSUs are added to the share count. Future grants are already a cost in EBIT, so counting them again would double-count.
+5. **Reverse DCF on duration**, i.e. the implied competitive-advantage period. See below.
+6. **Monte Carlo** across the ten judgement-call inputs. See below.
+7. **Better comps**: implied prices from peer multiples, a point-in-time quality peer set, a P/E-vs-growth regression, and Costco's own 10-year P/E band.
 
-### 3. Segment split (was: one blended growth and margin assumption)
+## What the price implies
 
-Membership fees are **1.9% of revenue but 51% of operating income** (FY25; see `segment_mix_history.png`). That's assuming fees carry ~100% contribution, which is an attribution choice because Costco doesn't disclose membership costs. The two segments are now modelled separately:
+![Implied duration](results/implied_duration_curve.png)
 
-- **Membership:** `members_t = members_{t-1} × renewal rate + new sign-ups`
-  - Renewal rate is 89.8% worldwide (FY25 10-K).
-  - New sign-ups grow with the warehouse count: ~2.7% a year, from 24 net new warehouses in FY25.
-  - `fee per member` drifts up ~1% a year as the Executive share of members rises (45.5% → 47.8% from FY23 to FY25).
-  - The base case adds an 8% fee increase in year 4 (hikes came in 2006, 2011, 2017 and 2024). It is phased in over two years because fees are recognised ratably.
-  - The fee base starts from the Q3 FY26 quarterly run-rate, because fees grew 10.7% year on year against 4.1% member growth, so the 2024 increase was still flowing through TTM.
-- **Merchandise:** net sales growth fades from the latest 9.6% to the 3-year CAGR of 6.6%, multiplied by the margin path above.
+| Growth held after year 5 (at 40% ROIIC, then a 10-year fade) | Extra years needed | Total years above terminal growth |
+|---|---|---|
+| 5.8% (the year-5 rate) | never: converges to ~$707 | - |
+| 7% | ~78 | ~93 |
+| 8% | ~40 | ~55 |
+| 9% | ~28 | ~43 |
 
-Splitting the segments barely moves the value on its own (−$5). Membership grows a bit more slowly than total revenue had been, and the fee hike offsets most of that. The split matters more for *what it lets you test*: renewal rate, sign-ups and fee increases now each have their own lever, and they drive the bear/bull scenarios.
+Other single-variable solves, with everything else at base:
+- **Discount rate:** a 5.28% WACC, i.e. an implied beta of 0.08.
+- **Margin:** a year-5 merchandise margin of 7.6%, against 1.9% today.
+- **Return on new capital:** no level of terminal RONIC gets there. Even infinite RONIC (zero reinvestment) only reaches $465.
 
-### 4. Beta (was: one 0.86 point estimate)
+This is the clearest answer I've found to "why is the market paying this much". The price only works if Costco compounds at high single digits **for roughly half a century** while earning ~40% on every new dollar it invests. That has very little precedent for a company already doing ~$300B in revenue.
 
-Same base-case cash flows, different betas:
+## Monte Carlo
 
-| Beta estimate | Beta | WACC | Implied price |
+![Monte Carlo](results/monte_carlo_distribution.png) ![Drivers](results/monte_carlo_drivers.png)
+
+Each of the 10,000 draws samples these inputs uniformly:
+
+- **Discount rate:** beta (0.39-0.91, bottom-up to Blume-adjusted), equity risk premium (4.0-5.5%).
+- **Terminal:** terminal growth (1.5-3.0%), terminal RONIC (10-25%), fade length (5-15 years).
+- **Operations:** merchandise margin trend capture (0-100%), long-run comps (3-5%), net openings (22-32 a year), renewal rate (88-91%), next fee hike (4-10%).
+
+The results: median $459, P10-P90 $381-560, maximum $738. **Not one draw reaches the market price.**
+
+The rank correlations show the value is mostly a discount-rate question. Beta alone is −0.83, and the equity risk premium −0.31. Every operating assumption is ≤0.23: margin trend, terminal growth, fade length, comps, renewal rate and fee hikes. Uniform ranges are a deliberate choice: there's no data to justify a fancier distribution, and uniform draws make it obvious that the ranges are the assumption.
+
+## Beta
+
+![Beta panel](results/beta_panel.png)
+
+| Estimate | Beta | WACC | Implied price |
 |---|---|---|---|
-| Bottom-up (peers unlevered, median, relevered at COST's D/E) | 0.42 | 6.78% | $514 |
-| Low end of published betas | 0.60 | 7.59% | $434 |
-| Reported 5Y monthly | 0.86 | 8.73% | $356 |
-| High end of published betas | 0.90 | 8.91% | $347 |
-| Blume-adjusted (0.67 × raw + 0.33) | 0.91 | 8.94% | $345 |
+| Regression, 2Y weekly (as of) | 0.35 | 6.49% | $632 |
+| Bottom-up (peer 5Y betas unlevered, median, relevered) | 0.39 | 6.66% | $606 |
+| Low end of published betas | 0.60 | 7.57% | $499 |
+| Reported, 5Y monthly | 0.86 | 8.72% | $409 |
+| Regression, 5Y monthly (as of) | 0.88 | 8.80% | $403 |
+| High end of published betas | 0.90 | 8.89% | $398 |
+| Blume-adjusted | 0.91 | 8.92% | $396 |
 
-When yfinance is available, the panel also adds live 5Y-monthly and 2Y-weekly regression betas. `beta_erp_heatmap.png` crosses beta (0.4-1.0) with the equity risk premium (4.0-5.5%), since CAPM only ever uses their product. The range of outcomes is $286-549.
+My own 5Y monthly regression (0.88) validates the published 0.86. Changing only the window to 2Y weekly gives 0.35. That's CAPM's weak point in a single number: the estimate depends on choices with no right answer. Even the most favourable beta in the table leaves the value about a third below the market. `beta_erp_heatmap.png` crosses beta with the equity risk premium.
 
-Beta is the single biggest judgement call in the model. It moves value by more than the margin and segment assumptions combined. Even so, the reverse DCF shows the market price requires a **WACC of ~4.9%, i.e. an implied beta of ~0**, which is a cost of equity equal to the 10-year Treasury yield. That is the clearest way I found to show CAPM's weak point here: no reasonable beta gets you to $895.
+## Comps
+
+- **Retail peers** (WMT, TGT, BJ, KR, snapshot multiples): COST trades at a 69% / 152% / 131% premium on P/E, EV/EBITDA and P/S. The peer interquartile range implies $295-706 depending on the multiple.
+- **Quality compounders** (PG, KO, PEP, MCD, HD, point-in-time SEC + Yahoo): median P/E 20.8x, against 45.4x for COST. Their margins are far higher than Costco's (12-46% vs 3.8%), so this set mainly shows the market pays Costco *more* than it pays the classic quality names.
+- **Does growth explain it?** I regressed P/E on revenue growth across all nine peers. The R² is ~0, and the fitted COST P/E is 24x against 45x actual. Growth doesn't explain the premium.
+- **Own history:** the current 45.5x sits at the 71st percentile of the last decade. Costco re-rated from ~30x (2016-19) to 45-60x (2024-25). Applying its own 10-year interquartile range to today's EPS gives $651-942. This is the only method that reaches the market price.
+
+![P/E history](results/pe_history.png)
 
 ## Investment verdict
 
-v1 ended with a caveat: a gap this large might mean the *model* was missing something, specifically membership economics and operating leverage. v2 models both explicitly, and the gap **widens** slightly, from -55% to -60%. Even stacking every favourable assumption at once doesn't close it: bull-case margins, 91% renewal, 25% RONIC and the bottom-up beta.
+**Overvalued.** v3 gives Costco every structural benefit the earlier versions lacked: 15 years of above-terminal growth, 40% incremental returns that fade only slowly, mid-year cash flows and the warehouse build. The base case still sits 55% below the market, and the whole Monte Carlo distribution sits below it.
 
-So the honest reading is not "the model was missing membership economics." It's that the market is valuing Costco as something closer to a **long-duration, bond-like compounder**. It assumes either a much lower discount rate than CAPM gives, or high growth that lasts far longer than a 5-year forecast with a 2.5% terminal rate can represent. The reverse DCF puts numbers on each:
+The honest framing for an interview: the market isn't wrong about Costco being an exceptional business, and the model agrees on that. Its ROIC is 35-39%, and membership fees make up half of operating income with ~90% renewal. Where they disagree is **duration**. The price needs about 40 more years of 8% growth at ~40% returns, or a discount rate close to the risk-free rate. The only thing that supports $905 is Costco's own recent multiple. That is circular: it says the stock is priced like it has been since 2024, not that the price is justified by cash flows. Revenue growth was mid-to-high single digits both before and after the re-rating from ~30x to ~45x.
 
-- ~4.9% WACC (beta ≈ 0), or
-- ~8.9% merchandise margin by year 5 (vs 1.9% today), or
-- no terminal RONIC is enough: even zero terminal reinvestment only gets to ~$408.
-
-None of these looks plausible on its own. That's why I still land on **overvalued**, with the main risk being duration: if Costco can keep compounding at high single digits for 15-20 years rather than 5, a two-stage DCF structurally understates it.
+The main risk to the call is that the market is right about duration and my 10-year fade is too short. The bull case (15-year fade, 25% RONIC) and the duration table show how far that would have to go.
 
 ## Remaining limitations
 
-- **Forecast horizon.** Five explicit years and then 2.5% forever is the binding constraint. The next iteration would add a three-stage model, with a 10-15 year fade from current growth to terminal growth.
-- **Membership contribution.** Treating fees as ~100% margin is an attribution choice. A lower contribution would push more operating income onto merchandise and flatter the merchandise margin trend.
-- **End-of-year discounting.** Mid-year discounting would add roughly 4% to EV. I kept end-of-year so the result stays comparable to v1.
-- **Leases.** Operating leases are not treated as debt. That's consistent, because EBIT is already stated after rent, but it's worth knowing.
-- **Bottom-up beta.** It rests on only four peers, one of which (BJ, 0.18) is clearly noisy. The median limits the damage but doesn't remove it. The 0.60-0.90 "published range" is from my own survey of data providers, not something the code pulls.
-- **Market data.** The market data is a snapshot. The fundamentals are hard-coded from the filings, so they need updating by hand each quarter.
+- **Membership contribution.** Treating fees as ~100% margin is still an attribution choice; Costco doesn't disclose membership costs.
+- **Calibrations.** Warehouse productivity (60%) and capex per opening ($104M) are calibrated from three years of company-level data, not disclosed unit economics.
+- **Stage-2 margins.** Merchandise margins are held at the year-5 level. Only growth and RONIC fade.
+- **Monte Carlo independence.** The inputs are drawn independently. In reality, a low beta and long duration probably go together, since that's the market's whole thesis.
+- **Regression sample.** The P/E regression has nine points. It's a sanity check, not a pricing model.
+- **Snapshot inputs.** Retail-peer multiples and the reported beta still come from the 23 Sep snapshot. The point-in-time table rebuilds P/E and P/S from filings, but EV/EBITDA would need per-company debt tag mapping.
 
 ## Outputs (`results/`)
 
-- `valuation_bridge.png` / `.csv` - v1 → v2 one change at a time
-- `scenario_chart.png`, `scenarios.csv` - bear / base / bull
-- `beta_panel.png` / `.csv`, `beta_erp_heatmap.png`, `beta_erp_table.csv`
-- `segment_mix_history.png`, `historical_analysis.csv` - 10-K ratios, NWC, ROIC, FCFF reconciliation
-- `fcf_projection_chart.png`, `dcf_projection_base.csv` - full base-case waterfall
-- `sensitivity_heatmap.png` / `sensitivity_table.csv` - WACC × terminal growth
-- `reverse_dcf.csv`, `comps_table.csv`, `comps_multiples_chart.png`
+- **Summary:** `summary.json` (every headline number) and `football_field.png` / `.csv`.
+- **Bridge and scenarios:** `valuation_bridge.png` / `.csv` (v1 → v2 → v3) and `scenario_chart.png` / `scenarios.csv`.
+- **Projections:** `three_stage_fcff.png`, `dcf_three_stage_cashflows.csv`, `fcf_projection_chart.png` and `dcf_projection_base.csv`.
+- **Reverse DCF:** `implied_duration_curve.png` / `.csv`, `implied_competitive_advantage.csv` and `reverse_dcf.csv`.
+- **Monte Carlo:** `monte_carlo_distribution.png`, `monte_carlo_drivers.png` / `.csv` and `monte_carlo_summary.csv`.
+- **Beta:** `beta_panel.png` / `.csv` and `beta_erp_heatmap.png` / `beta_erp_table.csv`.
+- **Sensitivity grids:** `sensitivity_heatmap.png` / `sensitivity_table.csv` (WACC × g) and `fade_ronic_heatmap.png` / `fade_ronic_table.csv`.
+- **Comps:**
+  - Retail peers: `comps_table.csv`, `comps_multiples_chart.png` and `comps_implied_prices.csv`.
+  - Point-in-time and regression: `comps_point_in_time.csv`, `pe_vs_growth.png` and `comps_pe_growth_regression.csv`.
+  - P/E history: `pe_history.png` / `.csv`.
+- **History:** `segment_mix_history.png` and `historical_analysis.csv` (10-K ratios, NWC, ROIC, warehouse economics, FCFF reconciliation).

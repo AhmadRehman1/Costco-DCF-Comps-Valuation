@@ -1,5 +1,8 @@
 ,value
-implied_wacc,0.04944893836975097
-implied_beta,0.0005597876324999381
-implied_merch_margin_yr5,0.08932456970214847
+implied_wacc,0.05276317024230957
+implied_beta,0.07672478157133952
+implied_merch_margin_yr5,0.07580423355102539
 implied_terminal_ronic,
+price_at_infinite_ronic,465.07690541523436
+yr5_growth,0.0580641818454255
+stage1_roiic,0.40352294469641786
