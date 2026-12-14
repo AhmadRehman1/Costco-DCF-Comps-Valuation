@@ -1,6 +1,6 @@
 # Costco Equity Valuation Model
 
-A DCF and comparable companies analysis of Costco Wholesale Corporation (NASDAQ: COST), built in Python. This is a personal project I put together for finance internship applications, following the same structure as my KO/PEP pairs trading backtest.
+A DCF and comparable companies analysis of Costco Wholesale Corporation (NASDAQ: COST), built in Python, with automated point-in-time data from SEC EDGAR, Yahoo Finance and FRED.
 
 I picked Costco because it's expensive by every measure I could throw at it. Both the DCF and the comps analysis independently point the same way, which I found more interesting than a stock where the two methods disagree - it turns the question from "which method is right" into "why is the market paying this much, and is it justified." That question is really the point of the whole project, and v3 is built around answering it directly.
 
@@ -136,7 +136,7 @@ My own 5Y monthly regression (0.88) validates the published 0.86. Changing only 
 
 **Overvalued.** v3 gives Costco every structural benefit the earlier versions lacked: 15 years of above-terminal growth, 40% incremental returns that fade only slowly, mid-year cash flows and the warehouse build. The base case still sits 55% below the market, and the whole Monte Carlo distribution sits below it.
 
-The honest framing for an interview: the market isn't wrong about Costco being an exceptional business, and the model agrees on that. Its ROIC is 35-39%, and membership fees make up half of operating income with ~90% renewal. Where they disagree is **duration**. The price needs about 40 more years of 8% growth at ~40% returns, or a discount rate close to the risk-free rate. The only thing that supports $905 is Costco's own recent multiple. That is circular: it says the stock is priced like it has been since 2024, not that the price is justified by cash flows. Revenue growth was mid-to-high single digits both before and after the re-rating from ~30x to ~45x.
+In short, the market isn't wrong about Costco being an exceptional business, and the model agrees on that. Its ROIC is 35-39%, and membership fees make up half of operating income with ~90% renewal. Where they disagree is **duration**. The price needs about 40 more years of 8% growth at ~40% returns, or a discount rate close to the risk-free rate. The only thing that supports $905 is Costco's own recent multiple. That is circular: it says the stock is priced like it has been since 2024, not that the price is justified by cash flows. Revenue growth was mid-to-high single digits both before and after the re-rating from ~30x to ~45x.
 
 The main risk to the call is that the market is right about duration and my 10-year fade is too short. The bull case (15-year fade, 25% RONIC) and the duration table show how far that would have to go.
 
