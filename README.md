@@ -2,6 +2,8 @@
 
 A DCF and comparable companies analysis of Costco Wholesale Corporation (NASDAQ: COST), built in Python, with automated point-in-time data from SEC EDGAR, Yahoo Finance and FRED.
 
+**Result:** overvalued. The base-case DCF gives $409 a share against a $905 market price (-55%), and none of 10,000 Monte Carlo runs reaches the market price. To justify $905, Costco would need about 8% growth for another 40 years.
+
 I picked Costco because it's expensive by every measure I could throw at it. Both the DCF and the comps analysis independently point the same way, which I found more interesting than a stock where the two methods disagree - it turns the question from "which method is right" into "why is the market paying this much, and is it justified." That question is really the point of the whole project, and v3 is built around answering it directly.
 
 ## Headline (as of 23 Sep 2026, close $904.70)
